@@ -1208,6 +1208,10 @@ body[data-view="ticket"] #panelWallet{ display:none; }
           <label for="slogan">标语<span class="hint">店名下方那行小字</span></label>
           <input id="slogan" class="control" autocomplete="off" spellcheck="false" placeholder="按单结清 · 谢绝挂账">
         </div>
+        <div class="field">
+          <label for="qtyUnit">数量单位<span class="hint">印在明细数量后面，留空则不显示</span></label>
+          <input id="qtyUnit" class="control" autocomplete="off" spellcheck="false" maxlength="6" placeholder="件">
+        </div>
         <div class="avatar-row">
           <div class="avatar-preview" id="logoPreview" hidden><img id="logoPreviewImg" alt="徽章头像"></div>
           <button type="button" class="btn btn-ghost" id="logoUploadBtn">上传徽章头像</button>
@@ -2636,8 +2640,9 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
     var t = effTotal(), paid = effPaid();
     var lines = state.items.map(function (it, i) {
       var _sub = lineSub(it), _fin = lineFinal(it);
-      var _amtSmall = esc(it.qty || '0') + ' 件';
-      if (isItemMode() && round2(_sub) !== round2(_fin)) _amtSmall = money(_sub, false) + ' · ' + esc(it.qty || '0') + ' 件';
+      var _qUnit = String(state.qtyUnit == null ? '件' : state.qtyUnit).trim();
+      var _amtSmall = esc(it.qty || '0') + (_qUnit ? ' ' + esc(_qUnit) : '');
+      if (isItemMode() && round2(_sub) !== round2(_fin)) _amtSmall = money(_sub, false) + ' · ' + esc(it.qty || '0') + (_qUnit ? ' ' + esc(_qUnit) : '');
       return '<div class="tk-item">' +
           '<div class="tk-no">' + String(i + 1).padStart(2, '0') + '</div>' +
           '<div class="tk-main">' +
@@ -3269,6 +3274,7 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
     if (!Array.isArray(m.cashConsumptions)) m.cashConsumptions = [];
     if (!m.activeCardId || !m.cards.some(function (c) { return c.id === m.activeCardId; })) m.activeCardId = m.cards[0].id;
     if (m.slogan === undefined) m.slogan = DEFAULTS.slogan;
+    if (m.qtyUnit === undefined) m.qtyUnit = DEFAULTS.qtyUnit;
     if (DOT_SHAPES.indexOf(m.dotShape) < 0) m.dotShape = 'circle';
     var sc = Number(m.dotScale);
     m.dotScale = (sc >= 0.7 && sc <= 1.6) ? sc : 1;
@@ -3292,6 +3298,7 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
     $('#name').value = state.name;
     $('#tail').value = state.tail;
     $('#slogan').value = state.slogan || '';
+    $('#qtyUnit').value = state.qtyUnit == null ? '件' : state.qtyUnit;
     renderWallet();
     $('#stampText').value = state.stampText;
     $$('[data-cur]').forEach(function (el) { el.textContent = state.cur; });
@@ -3621,7 +3628,7 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
 
     var tip;
     if (isQuark && kind === 'video') {
-      tip = '夸克里视频不一定能进相册：先点「保存到相册」走系统分享；没反应就把本页链接复制到 Chrome 打开，再存视频。';
+      tip = '夸克：点「下载文件」把视频存到「我的-下载」，再在相册/文件里打开；也可长按画面选「保存视频」。';
     } else if (isQuark) {
       tip = '夸克：长按上方图片 2 秒，选「保存图片」即可进相册；长按没反应就点「下载文件」，文件在夸克「我的-下载」里。';
     } else if (isWechat) {
@@ -3681,7 +3688,7 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
   function downloadSave() {
     if (!saveObj) return;
     var durl = saveObj.dataUrl, name = saveObj.name;
-    if (durl && saveObj.kind !== 'video') {
+    if (durl) {
       var a = document.createElement('a');
       a.href = durl;
       a.download = name;
@@ -3690,7 +3697,7 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
       document.body.appendChild(a);
       a.click();
       setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); }, 300);
-      toast('已开始下载；若没进相册，长按图片选「保存图片」');
+      toast(saveObj.kind === 'video' ? '已开始下载；若没反应，长按视频画面选「保存视频」' : '已开始下载；若没进相册，长按图片选「保存图片」');
       return;
     }
     downloadBlob(saveObj.blob, name);
@@ -3721,7 +3728,17 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
   }
 
   /* 把「出纸 → 停一下 → 撕下」画在一张画布上，视频和动图共用 */
-  function makeStage(base, hero) {
+  function makeStage(base, hero, maxW) {
+    /* 手机端把帧尺寸压到 maxW 以内：安卓 WebView 编码 2 倍大画布容易 OOM 或直接不出帧 */
+    if (maxW && base.width > maxW) {
+      var _k = maxW / base.width;
+      var _nb = document.createElement('canvas');
+      _nb.width = Math.max(1, Math.round(base.width * _k));
+      _nb.height = Math.max(1, Math.round(base.height * _k));
+      _nb.getContext('2d').drawImage(base, 0, 0, _nb.width, _nb.height);
+      base = _nb;
+      if (hero) hero = { x: hero.x * _k, y: hero.y * _k, w: hero.w * _k, h: hero.h * _k, gif: hero.gif };
+    }
     var pw = base.width, ph = base.height;
     var mx = Math.round(pw * 0.09);
     var slotH = Math.round(pw * 0.08);
@@ -3864,17 +3881,30 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
 
   function saveVideo() {
     if (exporting) return;
-    if (!window.MediaRecorder || !document.createElement('canvas').captureStream) {
-      toast('这台浏览器不支持录视频');
+    var ua = navigator.userAgent || '';
+    var isMobile = /Android|iPhone|iPad|Mobile/i.test(ua);
+
+    /* 能力不足直接改出动图，别让用户点了没反应 */
+    function fallbackGif(why) {
+      exporting = false;
+      toast(why || '这台浏览器录不了视频，已改为生成动图');
+      setTimeout(function () { saveGif(); }, 60);
+    }
+
+    if (!window.MediaRecorder || typeof document.createElement('canvas').captureStream !== 'function') {
+      fallbackGif('这台浏览器不支持录视频，已改为生成动图');
       return;
     }
     exporting = true;
     toast('正在录视频，约 3 秒…');
+
     slipCanvas(2).then(function (base) {
       var hero = heroOverlay(2);
       if (hero && hero.gif) base.getContext('2d').clearRect(hero.x, hero.y, hero.w, hero.h);
-      var st = makeStage(base, hero);
-      /* 优先 MP4(H.264)，相册、微信、剪辑软件都能直接读；WebM 只作兜底 */
+      /* 手机端把帧尺寸压到 720：2 倍大画布在安卓 WebView 里编码会 OOM，表现为「一直没有输出」 */
+      var st = makeStage(base, hero, isMobile ? 720 : 1080);
+
+      /* MP4(H.264) 优先；不支持再退 WebM */
       var mimes = [
         'video/mp4;codecs=avc1.42E01E',
         'video/mp4;codecs=avc1',
@@ -3883,38 +3913,107 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
         'video/webm;codecs=vp8',
         'video/webm'
       ];
-      var mime = mimes.filter(function (m) { return MediaRecorder.isTypeSupported(m); })[0];
-      if (!mime) { toast('这台浏览器不支持录视频'); exporting = false; return; }
-      /* 夸克/部分安卓浏览器只能录 WebM，相册读不了：提前说清楚，免得出完票存不成 */
-      if (mime.indexOf('mp4') < 0 && /Android/i.test(navigator.userAgent)) {
-        toast('这台浏览器只能出 WebM 视频，相册可能打不开；建议换 Chrome 再存');
+      var mime = null;
+      try {
+        mime = mimes.filter(function (m) { return MediaRecorder.isTypeSupported(m); })[0] || null;
+      } catch (e) { mime = null; }
+      if (!mime) { st.canvas.width = st.canvas.height = 0; fallbackGif('这台浏览器录不了视频，已改为生成动图'); return; }
+
+      var stream;
+      try { stream = st.canvas.captureStream(25); } catch (e) { stream = null; }
+      if (!stream) { st.canvas.width = st.canvas.height = 0; fallbackGif('这台浏览器录不了视频，已改为生成动图'); return; }
+
+      var audioStream = null;
+      try { audioStream = startBgmForRecord(); } catch (e) { audioStream = null; }
+      if (audioStream) {
+        try { audioStream.getAudioTracks().forEach(function (tr) { stream.addTrack(tr); }); } catch (e) {}
       }
-      var stream = st.canvas.captureStream(30);
-      var audioStream = startBgmForRecord();
-      if (audioStream) audioStream.getAudioTracks().forEach(function (tr) { stream.addTrack(tr); });
-      var rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4000000 });
+
+      var bitrate = isMobile ? 2500000 : 4000000;
+      var rec;
+      try {
+        rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate });
+      } catch (e) {
+        /* 某些内核 isTypeSupported 说支持、真构造时却抛错：换无参数的默认格式再试 */
+        try { rec = new MediaRecorder(stream); mime = rec.mimeType || 'video/webm'; }
+        catch (e2) {
+          try { stream.getTracks().forEach(function (tr) { tr.stop(); }); } catch (e3) {}
+          st.canvas.width = st.canvas.height = 0;
+          fallbackGif('这台浏览器录不了视频，已改为生成动图');
+          return;
+        }
+      }
+
       var chunks = [];
+      var done = false;
       rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+
+      function finish() {
+        if (done) return;
+        done = true;
+        try { if (rec.state !== 'inactive') rec.stop(); } catch (e) {}
+      }
+
+      rec.onerror = function () {
+        stopBgmForRecord();
+        try { stream.getTracks().forEach(function (tr) { tr.stop(); }); } catch (e) {}
+        st.canvas.width = st.canvas.height = 0;
+        done = true;
+        if (!chunks.length) fallbackGif('录制失败，已改为生成动图');
+        else { toast('录制中断，试试「存动图」'); exporting = false; }
+      };
+
       rec.onstop = function () {
         stopBgmForRecord();
-        var mp4 = mime.indexOf('mp4') > -1;
-        showSave(new Blob(chunks, { type: mime }), '小票-' + (state.no || 'receipt') + (mp4 ? '.mp4' : '.webm'), 'video');
-        toast(mp4 ? '视频好了，点保存到相册' : '视频好了，长按存进相册');
+        try { stream.getTracks().forEach(function (tr) { tr.stop(); }); } catch (e) {}
         st.canvas.width = st.canvas.height = 0;
-        exporting = false;
+        var mp4 = String(mime).indexOf('mp4') > -1;
+        var blob = new Blob(chunks, { type: mime });
+        if (!blob.size) { fallbackGif('录制没有拿到画面，已改为生成动图'); return; }
+        var fname = '小票-' + (state.no || 'receipt') + (mp4 ? '.mp4' : '.webm');
+        /* 转成 data: 再交给浮层：夸克/UC 里 blob: 视频经常黑屏、长按存不了，data: 才稳 */
+        var reader = new FileReader();
+        reader.onload = function () {
+          showSave(blob, fname, 'video', reader.result);
+          toast(mp4 ? '视频好了，点「下载文件」或长按画面' : '视频好了（WebM），点「下载文件」保存');
+          exporting = false;
+        };
+        reader.onerror = function () {
+          showSave(blob, fname, 'video');
+          toast('视频好了，点「下载文件」保存');
+          exporting = false;
+        };
+        try { reader.readAsDataURL(blob); } catch (e) {
+          showSave(blob, fname, 'video');
+          exporting = false;
+        }
       };
-      rec.start();
+
+      try {
+        rec.start(1000); /* 定时切片：部分安卓实现不给 timeslice 就永远不触发 ondataavailable */
+      } catch (e) {
+        try { stream.getTracks().forEach(function (tr) { tr.stop(); }); } catch (e2) {}
+        st.canvas.width = st.canvas.height = 0;
+        fallbackGif('录制启动失败，已改为生成动图');
+        return;
+      }
+
+      /* 用 setTimeout 驱动：rAF 在后台标签/省电模式会被彻底暂停，
+         原来一停止就不调用 rec.stop()，用户看到的就是「点了没反应」 */
       var t0 = performance.now();
       (function loop() {
         var t = performance.now() - t0;
-        st.draw(Math.min(t, st.total));
-        if (t < st.total) requestAnimationFrame(loop);
-        else setTimeout(function () {
-          rec.stop();
-          stream.getTracks().forEach(function (tr) { tr.stop(); });
-        }, 140);
+        try { st.draw(Math.min(t, st.total)); } catch (e) {}
+        if (t < st.total) setTimeout(loop, 33);
+        else setTimeout(finish, 160);
       })();
-    }).catch(function () { toast('生成失败'); exporting = false; });
+
+      /* 兜底：无论发生什么，录制时长 + 4 秒后强制收尾，绝不无限挂着 */
+      setTimeout(finish, st.total + 4000);
+    }).catch(function (e) {
+      console.error('video-err', (e && e.stack) || e);
+      fallbackGif('视频生成失败，已改为生成动图');
+    });
   }
 
   function saveGif() {
@@ -4296,7 +4395,7 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
       var card = activeCard();
       if (card) { card.name = $('#name').value.trim(); renderWallet(); }
     });
-    ['when', 'no', 'quote', 'name', 'tail', 'slogan'].forEach(function (id) {
+    ['when', 'no', 'quote', 'name', 'tail', 'slogan', 'qtyUnit'].forEach(function (id) {
       $('#' + id).addEventListener('input', function (e) {
         state[id] = e.target.value;
         renderSlip(); save();
@@ -4484,6 +4583,7 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
     activeCardId: 'card-1',
     cashConsumptions: [],
     slogan: '按单结清 · 谢绝挂账',
+    qtyUnit: '件',
     balance: '1000',
     cashBalance: '',
     quote: '今天这份手气，记得带回家',

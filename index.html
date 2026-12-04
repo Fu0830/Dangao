@@ -4051,7 +4051,8 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
         done = true;
         stopBgmForRecord(); cleanup();
         var blob = new Blob(chunks, { type: mime });
-        if (!blob.size) { reject(new Error('empty-record')); return; }
+        /* 部分安卓内核会「假成功」：返回几十字节的坏文件，这里挡掉，交给 WebCodecs 重编 */
+        if (!blob.size || blob.size < 12000) { reject(new Error('empty-record')); return; }
         resolve({ blob: blob, ext: String(mime).indexOf('mp4') > -1 ? '.mp4' : '.webm', audio: !!audioStream });
       };
 
